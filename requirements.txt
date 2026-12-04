@@ -1,0 +1,10 @@
+
+streamlit
+networkx
+scikit-learn
+gitpython
+ollama
+pandas
+numpy
+matplotlib
+python-dotenv
