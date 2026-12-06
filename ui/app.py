@@ -229,6 +229,17 @@ if st.session_state.indexed:
             st.markdown("### AI Investigation Explanation")
             st.markdown(explanation)
 
+            validation = report.get("validation", {})
+
+            st.markdown("### Evidence Validation")
+
+            if validation.get("passed"):
+                st.success("All retrieved evidence passed validation.")
+            else:
+                st.warning("Some evidence could not be validated.")
+
+            st.json(validation)
+
             if st.session_state.get("performance_metrics"):
                 st.markdown("### Performance Metrics")
                 st.json(st.session_state.performance_metrics)
