@@ -2,32 +2,35 @@
 import ast
 from pathlib import Path
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+import faiss
+import numpy as np
+from sentence_transformers import SentenceTransformer
 
 
 class CodeRetriever:
 
-    def __init__(self):
-        self.vectorizer = TfidfVectorizer(
-            token_pattern=r"(?u)\b\w+\b",
-            ngram_range=(1, 2),
-            sublinear_tf=True
-        )
+    def __init__(self, model_name="all-MiniLM-L6-v2"):
+
+        self.model_name = model_name
+        self.model = SentenceTransformer(model_name)
 
         self.chunks = []
-        self.matrix = None
+        self.index = None
+        self.embeddings = None
+
     def index_repository(self, analysis, repository_path):
+
         self.chunks = []
+        self.index = None
+        self.embeddings = None
 
         repository_path = Path(repository_path).resolve()
 
-        print("\n===== INDEXING REPOSITORY =====")
+        print("\n===== FAISS REPOSITORY INDEXING =====")
         print("Repository:", repository_path)
-        print("Repository exists:", repository_path.exists())
 
         if not repository_path.exists():
-            print("ERROR: Repository path does not exist.")
+            print("ERROR: Repository does not exist.")
             return
 
         ignored_dirs = {
@@ -43,12 +46,17 @@ class CodeRetriever:
         print("Python files discovered:", len(python_files))
 
         for file_path in python_files:
+
             try:
                 source_code = file_path.read_text(encoding="utf-8")
                 tree = ast.parse(source_code)
 
                 for node in ast.walk(tree):
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+
+                    if isinstance(
+                        node,
+                        (ast.FunctionDef, ast.AsyncFunctionDef)
+                    ):
 
                         code = ast.get_source_segment(source_code, node)
 
@@ -65,78 +73,74 @@ class CodeRetriever:
                             "start_line": node.lineno,
                             "end_line": node.end_lineno,
                             "code": code,
-                            "text": f"{node.name} {relative_path} {code}"
+                            "text": (
+                                f"Function {node.name} "
+                                f"File {relative_path} "
+                                f"{code}"
+                            )
                         })
 
-            except Exception as e:
-                print(f"Error reading {file_path}: {e}")
+            except Exception as error:
+                print(f"Error reading {file_path}: {error}")
 
-        print("\n===== INDEXING SUMMARY =====")
         print("Total code chunks:", len(self.chunks))
 
-        for chunk in self.chunks:
-            print(f"Indexed: {chunk['name']} -> {chunk['file']}")
-
         if not self.chunks:
-            print("WARNING: No functions were indexed.")
-            self.vectorizer = None
-            self.tfidf_matrix = None
+            print("No functions found.")
             return
 
         documents = [chunk["text"] for chunk in self.chunks]
 
-        self.vectorizer = TfidfVectorizer(
-            token_pattern=r"(?u)\b\w+\b",
-            ngram_range=(1, 2),
-            sublinear_tf=True
+        self.embeddings = self.model.encode(
+            documents,
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+            show_progress_bar=True
         )
 
-        self.tfidf_matrix = self.vectorizer.fit_transform(documents)
+        self.embeddings = np.asarray(
+            self.embeddings,
+            dtype=np.float32
+        )
 
-        print("\nTF-IDF indexing completed successfully!")
-    
+        dimension = self.embeddings.shape[1]
+
+        self.index = faiss.IndexFlatIP(dimension)
+
+        self.index.add(self.embeddings)
+
+        print("\nFAISS indexing completed successfully!")
+        print("Embedding dimensions:", dimension)
+        print("Indexed vectors:", self.index.ntotal)
+
     def search(self, query, top_k=5):
 
-        if self.vectorizer is None or self.tfidf_matrix is None:
+        if self.index is None or not self.chunks:
             return []
 
-        # Expand common technical concepts
-        query_expansions = {
-            "authentication": "authenticate login credentials validate user password session",
-            "authenticate": "authentication login credentials validate user",
-            "credentials": "credential validate_credentials authenticate password login",
-            "database": "database connect connection get_user",
-            "connection": "database connect connection",
-            "login": "login authenticate authentication credentials session",
-            "user": "user login authenticate credentials get_user"
-        }
+        query_embedding = self.model.encode(
+            [query],
+            convert_to_numpy=True,
+            normalize_embeddings=True
+        )
 
-        expanded_terms = [query]
+        query_embedding = np.asarray(
+            query_embedding,
+            dtype=np.float32
+        )
 
-        query_words = query.lower().replace("?", "").split()
+        k = min(top_k, len(self.chunks))
 
-        for word in query_words:
-            if word in query_expansions:
-                expanded_terms.append(query_expansions[word])
-
-        expanded_query = " ".join(expanded_terms)
-
-        query_vector = self.vectorizer.transform([expanded_query])
-
-        similarities = cosine_similarity(
-            query_vector,
-            self.tfidf_matrix
-        ).flatten()
-
-        ranked_indices = similarities.argsort()[::-1]
+        scores, indices = self.index.search(
+            query_embedding,
+            k
+        )
 
         results = []
 
-        for index in ranked_indices:
+        for score, index in zip(scores[0], indices[0]):
 
-            score = similarities[index]
-
-            if score <= 0:
+            if index < 0:
                 continue
 
             chunk = self.chunks[index].copy()
@@ -144,7 +148,5 @@ class CodeRetriever:
 
             results.append(chunk)
 
-            if len(results) >= top_k:
-                break
-
         return results
+

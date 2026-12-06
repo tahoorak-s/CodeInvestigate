@@ -8,3 +8,6 @@ pandas
 numpy
 matplotlib
 python-dotenv
+google-genai
+faiss-cpu
+sentence-transformers

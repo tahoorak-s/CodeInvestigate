@@ -4,7 +4,6 @@ from pathlib import Path
 
 import streamlit as st
 
-# Add project root to Python path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -13,6 +12,7 @@ from analyzer.graph_builder import RepositoryGraph
 from retrieval.search import CodeRetriever
 from agent.investigator import CodeInvestigator
 from agent.explainer import EvidenceExplainer
+from repository.loader import RepositoryLoader
 
 
 st.set_page_config(
@@ -22,34 +22,93 @@ st.set_page_config(
 )
 
 st.title("🔍 CodeInvestigate")
-st.caption("Agentic Framework for Evidence-Grounded Repository Understanding")
-
+st.caption(
+    "Agentic Framework for Evidence-Grounded Repository Understanding"
+)
 st.divider()
 
-# Repository selection
+# Initialize session state
+if "indexed" not in st.session_state:
+    st.session_state.indexed = False
+
+if "repository_loader" not in st.session_state:
+    st.session_state.repository_loader = None
+
+
+# Repository configuration
 st.sidebar.header("Repository Configuration")
 
-repository_input = st.sidebar.text_input(
-    "Repository path",
-    value=str(ROOT / "sample_project")
+repository_type = st.sidebar.radio(
+    "Choose repository source",
+    ["Local Repository", "GitHub Repository"]
 )
+
+repository_input = ""
+
+if repository_type == "Local Repository":
+
+    repository_input = st.sidebar.text_input(
+        "Repository path",
+        value=str(ROOT / "sample_project")
+    )
+
+else:
+
+    repository_input = st.sidebar.text_input(
+        "GitHub repository URL",
+        placeholder="https://github.com/owner/repository"
+    )
+
 
 if st.sidebar.button("Analyze Repository"):
 
-    repository_path = Path(repository_input).resolve()
+    repository_path = None
+    new_loader = None
 
-    if not repository_path.exists():
-        st.error("Repository path does not exist.")
+    try:
 
-    else:
+        with st.spinner("Loading repository..."):
+
+            if repository_type == "GitHub Repository":
+
+                if not repository_input.strip():
+                    st.error("Please enter a GitHub repository URL.")
+                    st.stop()
+
+                new_loader = RepositoryLoader()
+
+                repository_path = (
+                    new_loader.load_github_repository(
+                        repository_input.strip()
+                    )
+                )
+
+            else:
+
+                if not repository_input.strip():
+                    st.error("Please enter a repository path.")
+                    st.stop()
+
+                repository_path = Path(
+                    repository_input
+                ).expanduser().resolve()
+
+                if not repository_path.is_dir():
+                    st.error("Repository path does not exist.")
+                    st.stop()
+
         with st.spinner("Analyzing repository..."):
 
             scanner = RepositoryScanner()
-            analysis = scanner.scan(str(repository_path))
+
+            analysis = scanner.scan(
+                str(repository_path)
+            )
 
             graph = RepositoryGraph(analysis)
 
             retriever = CodeRetriever()
+
             retriever.index_repository(
                 analysis,
                 str(repository_path)
@@ -57,17 +116,42 @@ if st.sidebar.button("Analyze Repository"):
 
             if not retriever.chunks:
                 st.error("No Python functions found.")
+
+                if new_loader:
+                    new_loader.cleanup()
+
             else:
+
+                old_loader = st.session_state.repository_loader
+
                 st.session_state.analysis = analysis
                 st.session_state.graph = graph
                 st.session_state.retriever = retriever
                 st.session_state.repository_path = repository_path
+                st.session_state.repository_loader = new_loader
+                st.session_state.repository_source = repository_type
                 st.session_state.indexed = True
 
-        if st.session_state.get("indexed", False):
-            st.success("Repository analyzed and indexed successfully!")
+                if old_loader:
+                    old_loader.cleanup()
 
-if st.session_state.get("indexed", False):
+                st.session_state.pop("report", None)
+                st.session_state.pop("explanation", None)
+
+                st.success(
+                    "Repository analyzed and indexed successfully!"
+                )
+
+    except Exception as error:
+
+        if new_loader:
+            new_loader.cleanup()
+
+        st.error(f"Repository analysis failed: {error}")
+
+
+# Display repository analysis
+if st.session_state.indexed:
 
     analysis = st.session_state.analysis
     graph = st.session_state.graph
@@ -75,6 +159,10 @@ if st.session_state.get("indexed", False):
     repository_path = st.session_state.repository_path
 
     st.subheader("Repository Overview")
+
+    st.caption(
+        f"Source: {st.session_state.repository_source}"
+    )
 
     col1, col2, col3, col4 = st.columns(4)
 
@@ -96,6 +184,7 @@ if st.session_state.get("indexed", False):
     if st.button("Investigate", type="primary"):
 
         if not question.strip():
+
             st.warning("Please enter a question.")
 
         else:
@@ -121,6 +210,9 @@ if st.session_state.get("indexed", False):
 
                 st.session_state.report = report
                 st.session_state.explanation = explanation
+                st.session_state.performance_metrics = (
+                    explainer.last_metrics
+                )
 
     if "report" in st.session_state:
 
@@ -137,9 +229,14 @@ if st.session_state.get("indexed", False):
             st.markdown("### AI Investigation Explanation")
             st.markdown(explanation)
 
+            if st.session_state.get("performance_metrics"):
+                st.markdown("### Performance Metrics")
+                st.json(st.session_state.performance_metrics)
+
             st.markdown("### Investigated Functions")
 
             for item in report["investigation"]:
+
                 st.write(
                     f"- {item['function']} "
                     f"(Depth: {item['depth']})"
@@ -159,10 +256,13 @@ if st.session_state.get("indexed", False):
                     st.code(item["code"], language="python")
 
         else:
+
             st.warning(report["message"])
 
 else:
+
     st.info(
-        "Enter a repository path in the sidebar and "
-        "click Analyze Repository to get started."
+        "Select a local repository or enter a GitHub URL "
+        "and click Analyze Repository to get started."
     )
+
