@@ -5,6 +5,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from git import Repo
+import os
+import stat
+import time
 
 
 class RepositoryLoader:
@@ -61,9 +64,25 @@ class RepositoryLoader:
             raise
 
     def cleanup(self):
-
         if self.temp_dir and Path(self.temp_dir).exists():
-            shutil.rmtree(self.temp_dir)
+
+            def handle_remove_error(func, path, exc_info):
+                try:
+                    os.chmod(path, stat.S_IWRITE)
+                    func(path)
+                except Exception:
+                    pass
+
+            for attempt in range(3):
+                try:
+                    shutil.rmtree(
+                        self.temp_dir,
+                        onerror=handle_remove_error
+                    )
+                    break
+                except PermissionError:
+                    time.sleep(1)
 
         self.temp_dir = None
+
 

@@ -24,6 +24,8 @@ class RepositoryScanner:
             "calls": [],
             "errors": []
         }
+        # Keep a readable AST representation for terminal inspection.
+        self.ast_trees = {}
 
     def analyze_file(self, file_path, root):
 
@@ -36,6 +38,7 @@ class RepositoryScanner:
             )
 
             tree = ast.parse(source, filename=relative_path)
+            self.ast_trees[relative_path] = ast.dump(tree, indent=2)
 
             functions = []
             classes = []
@@ -134,6 +137,20 @@ class RepositoryScanner:
                 "file": relative_path,
                 "error": str(error)
             })
+
+    def display_ast(self):
+        """Print each parsed file's AST structure in the terminal."""
+        print("\n========== ABSTRACT SYNTAX TREES (AST) ==========")
+
+        if not self.ast_trees:
+            print("No AST structures were generated.")
+            return
+
+        for file_name, tree_text in self.ast_trees.items():
+            print(f"\n--- AST: {file_name} ---")
+            print(tree_text)
+
+        print("\n========== END AST DISPLAY ==========")
 
     def scan(self, repository_path):
 

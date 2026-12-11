@@ -25,6 +25,9 @@ def main():
     scanner = RepositoryScanner()
     analysis = scanner.scan(str(repository_path))
 
+    # Display the parsed AST structures in the terminal.
+    scanner.display_ast()
+
     print("Files:", len(analysis["files"]))
     print("Functions:", len(analysis["functions"]))
 
@@ -33,7 +36,8 @@ def main():
 
     graph = RepositoryGraph(analysis)
 
-    print("Graph statistics:", graph.get_stats())
+    # Display NetworkX graph nodes and relationships in the terminal.
+    graph.display_terminal()
 
     # 3. Build retrieval index
     print("\n[3] INDEXING CODE...")

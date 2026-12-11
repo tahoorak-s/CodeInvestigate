@@ -158,6 +158,37 @@ class RepositoryGraph:
                 relation="imports"
             )
 
+    def display_terminal(self):
+        """Print NetworkX nodes and directed relationships in the terminal."""
+        print("\n========== NETWORKX REPOSITORY GRAPH ==========")
+
+        if self.graph.number_of_nodes() == 0:
+            print("The graph is empty.")
+            return
+
+        print("\nNODES:")
+        for node, data in self.graph.nodes(data=True):
+            print(
+                f"  {data.get('type', 'node')}: "
+                f"{data.get('label', node)}"
+            )
+
+        print("\nDIRECTED EDGES:")
+        if self.graph.number_of_edges() == 0:
+            print("  No relationships were resolved.")
+        else:
+            for source, target, data in self.graph.edges(data=True):
+                source_label = self.graph.nodes[source].get("label", source)
+                target_label = self.graph.nodes[target].get("label", target)
+                relation = data.get("relation", "related")
+                extra = ""
+                if data.get("lines"):
+                    extra = f" (source lines: {', '.join(map(str, data['lines']))})"
+                print(f"  {source_label} --[{relation}]--> {target_label}{extra}")
+
+        print("\nGraph statistics:", self.get_stats())
+        print("========== END NETWORKX GRAPH ==========")
+
     # Find functions called by a function
     def get_callees(self, function_name):
 

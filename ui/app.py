@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import streamlit as st
+import pprint
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -105,7 +106,11 @@ if st.sidebar.button("Analyze Repository"):
                 str(repository_path)
             )
 
+            # These displays appear in the terminal running Streamlit.
+            scanner.display_ast()
+
             graph = RepositoryGraph(analysis)
+            graph.display_terminal()
 
             retriever = CodeRetriever()
 
@@ -198,15 +203,53 @@ if st.session_state.indexed:
                     repository_path
                 )
 
+                
                 report = investigator.investigate(
                     question,
                     top_k=5,
                     max_depth=2
                 )
 
+                # PRINT RAW INVESTIGATION OUTPUT BEFORE LLM
+                print("\n")
+                print("=" * 80)
+                print("CODEINVESTIGATE - RAW INVESTIGATION OUTPUT")
+                print("=" * 80)
+
+                print("\n[1] USER QUESTION")
+                print(report.get("question"))
+
+                print("\n[2] SELECTED INVESTIGATION STRATEGY")
+                print(report.get("strategy"))
+
+                print("\n[3] GRAPH STATISTICS")
+                pprint.pprint(report.get("graph_stats"), width=120)
+
+                print("\n[4] MODULE DEPENDENCIES")
+                pprint.pprint(report.get("module_dependencies"), width=120)
+
+                print("\n[5] INVESTIGATION RESULTS")
+                pprint.pprint(report.get("investigation"), width=120)
+
+                print("\n[6] FUNCTION RELATIONSHIPS")
+                pprint.pprint(report.get("relationships"), width=120)
+
+                print("\n[7] RETRIEVED AND VALIDATED SOURCE EVIDENCE")
+                pprint.pprint(report.get("evidence"), width=120)
+
+                print("\n[8] EVIDENCE VALIDATION REPORT")
+                pprint.pprint(report.get("validation"), width=120)
+
+                print("\n" + "=" * 80)
+                print("RAW INVESTIGATION OUTPUT COMPLETED")
+                print("NOW PASSING REPORT TO LLM...")
+                print("=" * 80 + "\n")
+
+                # LLM NATURAL LANGUAGE GENERATION STARTS HERE
                 explainer = EvidenceExplainer()
 
                 explanation = explainer.generate(report)
+
 
                 st.session_state.report = report
                 st.session_state.explanation = explanation
